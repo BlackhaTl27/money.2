@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Money Tracker Admin</title>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+body {
+  font-family: Arial;
+  background:#f2f2f2;
+}
+
+.container {
+  max-width:850px;
+  margin:20px auto;
+  background:#fff;
+  padding:20px;
+  border-radius:12px;
+  box-shadow:0 4px 10px rgba(0,0,0,.1);
+}
+
+input, select, button {
+  width:100%;
+  padding:10px;
+  margin:6px 0;
+}
+
+button {
+  background:black;
+  color:white;
+  border:none;
+  border-radius:8px;
+  cursor:pointer;
+}
+
+button:hover { opacity:0.85; }
+
+table {
+  width:100%;
+  border-collapse:collapse;
+  margin-top:10px;
+}
+
+th, td {
+  border:1px solid #aaa;
+  padding:6px;
+  text-align:center;
+}
+
+#adminPanel {
+  display:none;
+  margin-top:20px;
+}
+
+.actions button {
+  width:auto;
+  margin:2px;
+}
+
+/* 🔵 CHART STYLES */
+.chart-box {
+  width:320px;
+  margin:20px auto;
+}
+
+.chart-box canvas {
+  width:100% !important;
+  height:auto !important;
+}
+
+.bar-box {
+  width:100%;
+  margin-top:30px;
+}
+</style>
+</head>
+
+<body>
+
+<!-- LOGIN -->
+<div class="container" id="loginBox">
+  <h2>🔐 Admin Login</h2>
+  <input type="password" id="adminPass" placeholder="Enter Admin Password">
+  <button onclick="login()">Login</button>
+</div>
+
+<!-- MAIN APP -->
+<div class="container" id="mainApp" style="display:none;">
+  <h2>💰 Money Tracker</h2>
+  <button onclick="logout()">Logout</button>
+
+  <div id="totals">Loading...</div>
+
+  <h3>Add / Edit Entry</h3>
+  <input id="category" placeholder="Category">
+  <input id="description" placeholder="Description">
+
+  <select id="type">
+    <option>Income</option>
+    <option>Spent</option>
+  </select>
+
+  <input type="number" id="amount" placeholder="Amount">
+
+  <select id="method">
+    <option>Cash</option>
+    <option>UPI</option>
+    <option>Card</option>
+  </select>
+
+  <button id="saveBtn" onclick="save()">Save</button>
+
+  <!-- ADMIN PANEL -->
+  <div id="adminPanel">
+    <h3>📊 All Data</h3>
+    <div id="table"></div>
+
+    <h3>📈 Charts</h3>
+
+    <!-- SMALL PIE CHART -->
+    <div class="chart-box">
+      <canvas id="pieChart"></canvas>
+    </div>
+
+    <!-- FULL WIDTH BAR CHART -->
+    <div class="bar-box">
+      <canvas id="barChart"></canvas>
+    </div>
+  </div>
+</div>
+
+<script>
+/* 🔗 REPLACE WITH YOUR DEPLOYMENT URL */
+const API_URL = "https://script.google.com/macros/s/AKfycbzgiHAT-lz5LxvYbBpE6GydqhHk7KS1_Uod6xoTq4qiunAgF13NS66RHVSDBvDZZC5haA/exec";
+
+let editId = null;
+let pieChart, barChart;
+
+/* LOGIN */
+function login() {
+  fetch(API_URL + "?action=login&pass=" + adminPass.value)
+    .then(res => res.json())
+    .then(r => {
+      if (r.status) {
+        loginBox.style.display = "none";
+        mainApp.style.display = "block";
+        adminPanel.style.display = "block";
+        loadData();
+      } else alert("Wrong password");
+    });
+}
+
+function logout() {
+  loginBox.style.display = "block";
+  mainApp.style.display = "none";
+  editId = null;
+  saveBtn.innerText = "Save";
+}
+
+/* LOAD DATA */
+function loadData() {
+  fetch(API_URL + "?action=fetch")
+    .then(res => res.json())
+    .then(showData);
+}
+
+/* SAVE / UPDATE */
+function save() {
+  const data = {
+    id: editId,
+    category: category.value,
+    description: description.value,
+    type: type.value,
+    amount: amount.value,
+    method: method.value
+  };
+
+  fetch(API_URL + "?action=" + (editId ? "update" : "save"), {
+    method: "POST",
+    body: JSON.stringify(data)
+  }).then(() => {
+    editId = null;
+    saveBtn.innerText = "Save";
+    category.value = "";
+    description.value = "";
+    amount.value = "";
+    loadData();
+  });
+}
+
+/* EDIT / DELETE */
+function editEntry(r) {
+  editId = r.id;
+  category.value = r.category;
+  description.value = r.description;
+  type.value = r.income ? "Income" : "Spent";
+  amount.value = r.income || r.spent;
+  method.value = r.method;
+  saveBtn.innerText = "Update";
+}
+
+function deleteEntry(id) {
+  if (!confirm("Delete this entry?")) return;
+  fetch(API_URL + "?action=delete&id=" + id)
+    .then(() => loadData());
+}
+
+/* DISPLAY DATA */
+function showData(res) {
+  totals.innerHTML = `
+    <b>Income:</b> ₹${res.totals.income}<br>
+    <b>Spent:</b> ₹${res.totals.spent}<br>
+    <b>Balance:</b> ₹${res.totals.rest}
+  `;
+
+  let html = `<table>
+    <tr>
+      <th>Date</th><th>Category</th><th>Description</th>
+      <th>Income</th><th>Spent</th><th>Method</th><th>Action</th>
+    </tr>`;
+
+  res.data.forEach(r => {
+    html += `<tr>
+      <td>${r.date}</td>
+      <td>${r.category}</td>
+      <td>${r.description}</td>
+      <td>${r.income || ""}</td>
+      <td>${r.spent || ""}</td>
+      <td>${r.method}</td>
+      <td class="actions">
+        <button onclick='editEntry(${JSON.stringify(r)})'>✏️</button>
+        <button onclick="deleteEntry('${r.id}')">🗑️</button>
+      </td>
+    </tr>`;
+  });
+
+  html += "</table>";
+  table.innerHTML = html;
+
+  drawCharts(res.data);
+}
+
+/* CHARTS */
+function drawCharts(data) {
+  const map = {};
+  data.forEach(r => {
+    if (!map[r.category]) map[r.category] = { income: 0, spent: 0 };
+    map[r.category].income += Number(r.income) || 0;
+    map[r.category].spent += Number(r.spent) || 0;
+  });
+
+  const labels = Object.keys(map);
+  const spentData = labels.map(l => map[l].spent);
+  const incomeData = labels.map(l => map[l].income);
+
+  const colors = [
+    "#FF6384","#36A2EB","#FFCE56",
+    "#4BC0C0","#9966FF","#FF9F40",
+    "#8BC34A","#E91E63","#00BCD4"
+  ];
+
+  if (pieChart) pieChart.destroy();
+  pieChart = new Chart(document.getElementById("pieChart"), {
+    type: "pie",
+    data: {
+      labels,
+      datasets: [{
+        data: spentData,
+        backgroundColor: colors
+      }]
+    }
+  });
+
+  if (barChart) barChart.destroy();
+  barChart = new Chart(document.getElementById("barChart"), {
+    type: "bar",
+    data: {
+      labels,
+      datasets: [
+        { label: "Income", data: incomeData, backgroundColor: "#36A2EB" },
+        { label: "Spent", data: spentData, backgroundColor: "#FF6384" }
+      ]
+    }
+  });
+}
+</script>
+
+</body>
+</html>
